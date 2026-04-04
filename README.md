@@ -19,7 +19,7 @@
 
 ---
 
-## 📋 Tabla de contenidos
+## 📋 Tabla de contenido
 
 - [🌐 Demo en producción](#-demo-en-producción)
 - [💡 ¿Qué es este proyecto?](#-qué-es-este-proyecto)
