@@ -1,0 +1,97 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+model UsuarioAdmin {
+  id        Int      @id @default(autoincrement())
+  nombre    String
+  email     String   @unique
+  password  String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  @@map("usuarios_admin")
+}
+
+model Pais {
+  id            Int            @id @default(autoincrement())
+  nombre        String         @unique
+  codigo        String         @unique
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+  departamentos Departamento[]
+  empresas      Empresa[]
+  @@map("paises")
+}
+
+model Departamento {
+  id         Int         @id @default(autoincrement())
+  nombre     String
+  paisId     Int
+  createdAt  DateTime    @default(now())
+  updatedAt  DateTime    @updatedAt
+  pais       Pais        @relation(fields: [paisId], references: [id], onDelete: Restrict)
+  municipios Municipio[]
+  empresas   Empresa[]
+  @@unique([nombre, paisId])
+  @@map("departamentos")
+}
+
+model Municipio {
+  id             Int          @id @default(autoincrement())
+  nombre         String
+  departamentoId Int
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+  departamento   Departamento @relation(fields: [departamentoId], references: [id], onDelete: Restrict)
+  empresas       Empresa[]
+  @@unique([nombre, departamentoId])
+  @@map("municipios")
+}
+
+model Empresa {
+  id              Int                  @id @default(autoincrement())
+  nit             String               @unique
+  razonSocial     String
+  nombreComercial String
+  telefono        String
+  email           String               @unique
+  paisId          Int
+  departamentoId  Int
+  municipioId     Int
+  createdAt       DateTime             @default(now())
+  updatedAt       DateTime             @updatedAt
+  pais            Pais                 @relation(fields: [paisId], references: [id], onDelete: Restrict)
+  departamento    Departamento         @relation(fields: [departamentoId], references: [id], onDelete: Restrict)
+  municipio       Municipio            @relation(fields: [municipioId], references: [id], onDelete: Restrict)
+  colaboradores   EmpresaColaborador[]
+  @@map("empresas")
+}
+
+model Colaborador {
+  id               Int                  @id @default(autoincrement())
+  nombreCompleto   String
+  fechaNacimiento  DateTime
+  telefono         String
+  email            String               @unique
+  createdAt        DateTime             @default(now())
+  updatedAt        DateTime             @updatedAt
+  empresas         EmpresaColaborador[]
+  @@map("colaboradores")
+}
+
+model EmpresaColaborador {
+  id            Int         @id @default(autoincrement())
+  empresaId     Int
+  colaboradorId Int
+  fechaIngreso  DateTime    @default(now())
+  createdAt     DateTime    @default(now())
+  empresa       Empresa     @relation(fields: [empresaId], references: [id], onDelete: Cascade)
+  colaborador   Colaborador @relation(fields: [colaboradorId], references: [id], onDelete: Cascade)
+  @@unique([empresaId, colaboradorId])
+  @@map("empresa_colaboradores")
+}
