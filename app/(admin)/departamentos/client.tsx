@@ -27,7 +27,7 @@ export function DepartamentosClient({ departamentos, paises }: { departamentos: 
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div><h1 className="text-2xl font-semibold">Departamentos</h1><p className="text-sm text-muted-foreground mt-0.5">Gestión de departamentos por país</p></div>
         <Button onClick={() => handleOpen()}><Plus className="h-4 w-4 mr-2" />Nuevo departamento</Button>
       </div>

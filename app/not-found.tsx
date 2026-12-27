@@ -17,10 +17,10 @@ export default function NotFound() {
       </div>
       <div className="flex gap-3">
         <Button asChild variant="outline">
-          <Link href="/login">Ir al login</Link>
+          <Link href="/login">Iniciar sesión</Link>
         </Button>
         <Button asChild>
-          <Link href="/paises">Panel admin</Link>
+          <Link href="/colaboradores">Ir al panel</Link>
         </Button>
       </div>
     </div>

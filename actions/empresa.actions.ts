@@ -1,88 +1,75 @@
 "use server";
-import { revalidatePath } from "next/cache";
+import { headers } from "next/headers";
+import { actualizar, crear, eliminar, type Resultado } from "@/lib/acciones";
+import { aDate, aTexto, hoy } from "@/lib/fechas";
+import { ipDe, permitir } from "@/lib/rate-limit";
 import { prisma } from "@/lib/prisma";
 import { handlePrismaError } from "@/lib/prisma-error";
-import { EmpresaSchema, ColaboradorSchema } from "@/schemas";
-
-type AR = { success: boolean; error?: string };
+import {
+  ColaboradorSchema, colaboradorConLimite, EmpresaSchema, RegistroSchema, type RegistroFormData,
+} from "@/schemas";
 
 // ── Empresas ──────────────────────────────────────────────────────────────────
-/** Solo id + nombreComercial — para formularios públicos (no expone datos internos). */
-export async function getEmpresasPublicas() {
-  return prisma.empresa.findMany({
-    select: { id: true, nombreComercial: true },
-    orderBy: { nombreComercial: "asc" },
-  });
-}
-export async function getEmpresas() {
-  return prisma.empresa.findMany({
-    include: { pais: true, departamento: true, municipio: true, _count: { select: { colaboradores: true } } },
-    orderBy: { nombreComercial: "asc" },
-  });
-}
-export async function createEmpresa(raw: unknown): Promise<AR> {
-  const p = EmpresaSchema.safeParse(raw);
-  if (!p.success) return { success: false, error: p.error.issues[0].message };
-  try { await prisma.empresa.create({ data: p.data }); revalidatePath("/empresas"); return { success: true }; }
-  catch (e) { return { success: false, error: handlePrismaError(e) }; }
-}
-export async function updateEmpresa(id: number, raw: unknown): Promise<AR> {
-  const p = EmpresaSchema.safeParse(raw);
-  if (!p.success) return { success: false, error: p.error.issues[0].message };
-  try { await prisma.empresa.update({ where: { id }, data: p.data }); revalidatePath("/empresas"); return { success: true }; }
-  catch (e) { return { success: false, error: handlePrismaError(e) }; }
-}
-export async function deleteEmpresa(id: number): Promise<AR> {
-  try { await prisma.empresa.delete({ where: { id } }); revalidatePath("/empresas"); return { success: true }; }
-  catch (e) { return { success: false, error: handlePrismaError(e) }; }
-}
+export const createEmpresa = crear("/empresas", EmpresaSchema, (data) => prisma.empresa.create({ data }));
+export const updateEmpresa = actualizar("/empresas", EmpresaSchema, (id, data) => prisma.empresa.update({ where: { id }, data }));
+export const deleteEmpresa = eliminar("/empresas", (id) => prisma.empresa.delete({ where: { id } }));
 
 // ── Colaboradores ─────────────────────────────────────────────────────────────
-export async function getColaboradores() {
-  return prisma.colaborador.findMany({
-    include: { empresas: { include: { empresa: true }, orderBy: { fechaIngreso: "asc" } } },
-    orderBy: { nombreCompleto: "asc" },
+function guardarNuevo({ empresaIds, fechaNacimiento, ...datos }: RegistroFormData, fechaIngreso: string) {
+  return prisma.colaborador.create({
+    data: {
+      ...datos,
+      fechaNacimiento: aDate(fechaNacimiento),
+      empresas: { create: empresaIds.map((empresaId) => ({ empresaId, fechaIngreso: aDate(fechaIngreso) })) },
+    },
   });
 }
-export async function createColaborador(raw: unknown): Promise<AR> {
-  const p = ColaboradorSchema.safeParse(raw);
-  if (!p.success) return { success: false, error: p.error.issues[0].message };
-  const { empresaIds, fechaNacimiento, fechaIngreso, ...rest } = p.data;
-  const data = { ...rest, fechaNacimiento: new Date(fechaNacimiento) };
-  // Si RR.HH. no ingresó fecha de ingreso (formulario público), se usa la fecha actual.
-  const fechaIngresoDate = fechaIngreso ? new Date(fechaIngreso) : new Date();
+
+export const createColaborador = crear("/colaboradores", colaboradorConLimite(), ({ fechaIngreso, ...datos }) =>
+  guardarNuevo(datos, fechaIngreso));
+
+export const updateColaborador = actualizar("/colaboradores", ColaboradorSchema, async (id, data) => {
+  const actuales = await prisma.empresaColaborador.findMany({
+    where: { colaboradorId: id },
+    orderBy: { fechaIngreso: "asc" },
+  });
+  const fechaAnterior = actuales[0] && aTexto(actuales[0].fechaIngreso);
+
+  const { empresaIds, fechaNacimiento, fechaIngreso, ...datos } = colaboradorConLimite(fechaAnterior).parse(data);
+  const cambioLaFecha = fechaIngreso !== fechaAnterior;
+  const nuevas = empresaIds.filter((empresaId) => !actuales.some((a) => a.empresaId === empresaId));
+
+  await prisma.$transaction([
+    prisma.colaborador.update({ where: { id }, data: { ...datos, fechaNacimiento: aDate(fechaNacimiento) } }),
+    prisma.empresaColaborador.deleteMany({ where: { colaboradorId: id, empresaId: { notIn: empresaIds } } }),
+    // Si no la cambiaron, cada empresa conserva la suya.
+    ...(cambioLaFecha
+      ? [prisma.empresaColaborador.updateMany({ where: { colaboradorId: id }, data: { fechaIngreso: aDate(fechaIngreso) } })]
+      : []),
+    prisma.empresaColaborador.createMany({
+      data: nuevas.map((empresaId) => ({
+        colaboradorId: id,
+        empresaId,
+        fechaIngreso: aDate(cambioLaFecha ? fechaIngreso : hoy()),
+      })),
+    }),
+  ]);
+});
+
+export const deleteColaborador = eliminar("/colaboradores", (id) => prisma.colaborador.delete({ where: { id } }));
+
+/** Formulario público: la única escritura que no pide sesión. */
+export async function registroColaborador(raw: unknown): Promise<Resultado> {
+  if (!permitir(`registro:${ipDe(await headers())}`)) {
+    return { success: false, error: "Demasiados registros seguidos. Intenta de nuevo en 15 minutos." };
+  }
+  const parsed = RegistroSchema.safeParse(raw);
+  if (!parsed.success) return { success: false, error: parsed.error.issues[0].message };
+
   try {
-    await prisma.colaborador.create({
-      data: {
-        ...data,
-        empresas: { create: empresaIds.map((empresaId) => ({ empresaId, fechaIngreso: fechaIngresoDate })) },
-      },
-    });
-    revalidatePath("/colaboradores"); return { success: true };
-  } catch (e) { return { success: false, error: handlePrismaError(e) }; }
+    await guardarNuevo(parsed.data, hoy());
+    return { success: true };
+  } catch (e) {
+    return { success: false, error: handlePrismaError(e) };
+  }
 }
-export async function updateColaborador(id: number, raw: unknown): Promise<AR> {
-  const p = ColaboradorSchema.safeParse(raw);
-  if (!p.success) return { success: false, error: p.error.issues[0].message };
-  const { empresaIds, fechaNacimiento, fechaIngreso, ...rest } = p.data;
-  const data = { ...rest, fechaNacimiento: new Date(fechaNacimiento) };
-  const fechaIngresoDate = fechaIngreso ? new Date(fechaIngreso) : new Date();
-  try {
-    await prisma.$transaction([
-      prisma.empresaColaborador.deleteMany({ where: { colaboradorId: id } }),
-      prisma.colaborador.update({
-        where: { id },
-        data: {
-          ...data,
-          empresas: { create: empresaIds.map((empresaId) => ({ empresaId, fechaIngreso: fechaIngresoDate })) },
-        },
-      }),
-    ]);
-    revalidatePath("/colaboradores"); return { success: true };
-  } catch (e) { return { success: false, error: handlePrismaError(e) }; }
-}
-export async function deleteColaborador(id: number): Promise<AR> {
-  try { await prisma.colaborador.delete({ where: { id } }); revalidatePath("/colaboradores"); return { success: true }; }
-  catch (e) { return { success: false, error: handlePrismaError(e) }; }
-}
-export async function registroColaborador(raw: unknown): Promise<AR> { return createColaborador(raw); }

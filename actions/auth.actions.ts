@@ -1,70 +1,71 @@
 "use server";
-import { cookies, headers } from "next/headers";
+import { headers } from "next/headers";
 import { redirect } from "next/navigation";
-import { prisma } from "@/lib/prisma";
 import bcrypt from "bcryptjs";
 import { z } from "zod";
-import { signToken, verifyToken } from "@/lib/auth";
-import { checkRateLimit, resetRateLimit } from "@/lib/rate-limit";
-
-const COOKIE_NAME = "pdc_session";
-const COOKIE_OPTS = {
-  httpOnly: true,
-  secure: process.env.NODE_ENV === "production",
-  sameSite: "lax" as const,
-  maxAge: 60 * 60 * 8, // 8 horas
-  path: "/",
-};
+import { prisma } from "@/lib/prisma";
+import { ipDe, olvidar, permitir } from "@/lib/rate-limit";
+import { rutaInterna } from "@/lib/rutas";
+import { endSession, motivoParaNoEditar, requireSession, startSession } from "@/lib/session";
+import { ClaveSchema } from "@/schemas";
 
 const LoginSchema = z.object({
-  email: z.string().email("El formato del correo electrónico es inválido"),
-  password: z.string().min(6, "La contraseña debe tener al menos 6 caracteres"),
+  email:    z.string().trim().pipe(z.email("El formato del correo electrónico es inválido")),
+  password: z.string().min(1, "Escribe tu contraseña"),
 });
 
-type LoginResult = { error: string } | undefined;
+// Hash de una clave al azar. Se compara también cuando el correo no existe: si no,
+// la respuesta más rápida delataría qué correos tienen cuenta.
+const HASH_DE_RELLENO = "$2b$12$yQXC0ha3o/YmuYSVdLJlx.uz3nPJJ.6tf6nH56hkBzadS3OzHyqry";
 
-/** Valida credenciales y guarda la sesión en cookie HttpOnly. */
-export async function login(raw: unknown): Promise<LoginResult> {
-  // Rate limiting por IP — máx. 5 intentos cada 15 minutos
-  const hdrs = await headers();
-  const ip = hdrs.get("x-forwarded-for")?.split(",")[0].trim()
-    ?? hdrs.get("x-real-ip")
-    ?? "unknown";
-  const rateLimitKey = `login:${ip}`;
-  const { allowed } = checkRateLimit(rateLimitKey);
-  if (!allowed) {
-    return { error: "Demasiados intentos fallidos. Intenta de nuevo en 15 minutos." };
-  }
+export type EstadoDeAcceso = { error: string; email: string } | null;
 
-  const parsed = LoginSchema.safeParse(raw);
-  if (!parsed.success) return { error: parsed.error.issues[0].message };
+export async function login(_estado: EstadoDeAcceso, form: FormData): Promise<EstadoDeAcceso> {
+  const email = String(form.get("email") ?? "");
+  const clave = `login:${ipDe(await headers())}`;
+  if (!permitir(clave)) return { email, error: "Demasiados intentos. Prueba de nuevo en 15 minutos." };
+
+  const parsed = LoginSchema.safeParse(Object.fromEntries(form));
+  if (!parsed.success) return { email, error: parsed.error.issues[0].message };
 
   const user = await prisma.usuarioAdmin.findUnique({ where: { email: parsed.data.email } });
-  if (!user) return { error: "Credenciales incorrectas" };
+  const correcta = await bcrypt.compare(parsed.data.password, user?.password ?? HASH_DE_RELLENO);
+  if (!user || !correcta) return { email, error: "El correo o la contraseña no son correctos" };
 
-  const valid = await bcrypt.compare(parsed.data.password, user.password);
-  if (!valid) return { error: "Credenciales incorrectas" };
-
-  // Login exitoso: limpiar rate limit y emitir cookie
-  resetRateLimit(rateLimitKey);
-  const token = await signToken({ id: user.id, email: user.email, nombre: user.nombre });
-  const jar = await cookies();
-  jar.set(COOKIE_NAME, token, COOKIE_OPTS);
-
-  redirect("/paises");
+  olvidar(clave);
+  await startSession({ id: user.id, email: user.email, nombre: user.nombre, soloLectura: false });
+  redirect(rutaInterna(form.get("next")));
 }
 
-/** Elimina la cookie de sesión y redirige al login. */
+/** Entra sin contraseña a ver el sistema. Solo existe si DEMO_PUBLICA=1. */
+export async function entrarDemo(): Promise<void> {
+  if (process.env.DEMO_PUBLICA !== "1") redirect("/login");
+  await startSession({ id: 0, email: "demo", nombre: "Visitante", soloLectura: true });
+  redirect("/colaboradores");
+}
+
 export async function logout(): Promise<never> {
-  const jar = await cookies();
-  jar.delete(COOKIE_NAME);
+  await endSession();
   redirect("/login");
 }
 
-/** Lee y verifica la sesión actual. Retorna null si no hay sesión válida. */
-export async function getSession() {
-  const jar = await cookies();
-  const token = jar.get(COOKIE_NAME)?.value;
-  if (!token) return null;
-  return verifyToken(token);
+export type EstadoDeClave = { error?: string; listo?: boolean } | null;
+
+export async function cambiarClave(_estado: EstadoDeClave, form: FormData): Promise<EstadoDeClave> {
+  const { id } = await requireSession();
+  const motivo = await motivoParaNoEditar();
+  if (motivo) return { error: motivo };
+  if (!permitir(`clave:${id}`)) return { error: "Demasiados intentos. Prueba de nuevo en 15 minutos." };
+
+  const parsed = ClaveSchema.safeParse(Object.fromEntries(form));
+  if (!parsed.success) return { error: parsed.error.issues[0].message };
+
+  const user = await prisma.usuarioAdmin.findUnique({ where: { id } });
+  if (!user || !(await bcrypt.compare(parsed.data.actual, user.password))) {
+    return { error: "La contraseña actual no es correcta" };
+  }
+
+  await prisma.usuarioAdmin.update({ where: { id }, data: { password: await bcrypt.hash(parsed.data.nueva, 12) } });
+  olvidar(`clave:${id}`);
+  return { listo: true };
 }

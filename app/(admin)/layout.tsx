@@ -1,7 +1,7 @@
 import { AppShell } from "@/components/app-shell";
-import { getSession } from "@/actions/auth.actions";
+import { requireSession } from "@/lib/session";
 
 export default async function AdminLayout({ children }: { children: React.ReactNode }) {
-  const session = await getSession();
+  const session = await requireSession();
   return <AppShell session={session}>{children}</AppShell>;
 }

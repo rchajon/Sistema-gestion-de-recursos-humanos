@@ -1,34 +1,24 @@
 import { NextRequest, NextResponse } from "next/server";
-import { verifyToken } from "@/lib/auth";
+import { COOKIE_NAME, verifyToken } from "@/lib/auth";
+import { esPublica, INICIO } from "@/lib/rutas";
 
-/** Rutas accesibles sin autenticación */
-const PUBLIC_PATHS = ["/login", "/registro"];
-
+/**
+ * Manda al inicio de sesión a quien abre el panel sin haber entrado.
+ * Es una comodidad para quien navega, no la protección: los datos y las acciones
+ * revisan la sesión por su cuenta (lib/session.ts).
+ */
 export async function proxy(req: NextRequest) {
   const { pathname } = req.nextUrl;
-
-  // Ignorar assets internos de Next.js y API routes
-  if (
-    pathname.startsWith("/_next") ||
-    pathname.startsWith("/api") ||
-    pathname === "/favicon.ico"
-  ) {
-    return NextResponse.next();
-  }
-
-  const isPublic = PUBLIC_PATHS.some((p) => pathname.startsWith(p));
-  const token = req.cookies.get("pdc_session")?.value ?? null;
+  const token = req.cookies.get(COOKIE_NAME)?.value;
   const session = token ? await verifyToken(token) : null;
 
-  // Usuario autenticado intentando acceder al login → redirigir al panel
-  if (isPublic && session && pathname === "/login") {
-    return NextResponse.redirect(new URL("/paises", req.url));
+  if (session && pathname === "/login") {
+    return NextResponse.redirect(new URL(INICIO, req.url));
   }
 
-  // Ruta protegida sin sesión válida → redirigir al login
-  if (!isPublic && !session) {
+  if (!session && !esPublica(pathname)) {
     const loginUrl = new URL("/login", req.url);
-    loginUrl.searchParams.set("next", pathname);
+    if (pathname !== "/") loginUrl.searchParams.set("next", pathname);
     return NextResponse.redirect(loginUrl);
   }
 
@@ -36,5 +26,6 @@ export async function proxy(req: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/((?!_next/static|_next/image|favicon.ico).*)"],
+  // Todo menos los archivos: estilos, imágenes, íconos y robots.txt
+  matcher: ["/((?!_next/static|_next/image|.*\\.(?:ico|png|svg|webp|txt)$).*)"],
 };

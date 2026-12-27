@@ -1,6 +1,17 @@
 import { PrismaClient } from "@prisma/client";
 import bcrypt from "bcryptjs";
+import { aDate, hoy } from "../lib/fechas";
+
 const prisma = new PrismaClient();
+
+/** Las credenciales vienen del .env: una clave escrita aquí sería la misma en todas las instalaciones. */
+function credenciales(): { email: string; password: string } {
+  const { ADMIN_EMAIL: email, ADMIN_PASSWORD: password } = process.env;
+  if (!email || !password || password.length < 10) {
+    throw new Error("Define ADMIN_EMAIL y ADMIN_PASSWORD (10 caracteres o más) en el archivo .env.");
+  }
+  return { email, password };
+}
 
 /** findOrCreate genérico — evita conflictos de upsert en MySQL con múltiples @unique */
 async function findOrCreate<T>(
@@ -15,12 +26,12 @@ async function main() {
   console.log("🌱 Iniciando seed...");
 
   // ─── Usuario Admin ────────────────────────────────────────────────────────
-  const hashedPassword = await bcrypt.hash("admin123", 12);
+  const { email, password } = credenciales();
   await findOrCreate(
-    () => prisma.usuarioAdmin.findUnique({ where: { email: "admin@rrhh.com" } }),
-    () => prisma.usuarioAdmin.create({ data: { nombre: "Administrador RRHH", email: "admin@rrhh.com", password: hashedPassword } })
+    () => prisma.usuarioAdmin.findUnique({ where: { email } }),
+    async () => prisma.usuarioAdmin.create({ data: { nombre: "Administración", email, password: await bcrypt.hash(password, 12) } })
   );
-  console.log("  👤 Admin listo — admin@rrhh.com / admin123");
+  console.log(`  👤 Administrador: ${email}`);
 
   // ─── País Guatemala ───────────────────────────────────────────────────────
   const guatemala = await findOrCreate(
@@ -63,18 +74,18 @@ async function main() {
 
   const e1 = await findOrCreate(
     () => prisma.empresa.findUnique({ where: { nit: "1234567-8" } }),
-    () => prisma.empresa.create({ data: { nit: "1234567-8", razonSocial: "Tecnología Avanzada S.A.", nombreComercial: "TecnoGT", telefono: "2234-5678", email: "info@tecnoggt.com", paisId: guatemala.id, departamentoId: deptoGt!.id, municipioId: muniGt!.id } })
+    () => prisma.empresa.create({ data: { nit: "1234567-8", razonSocial: "Tecnología Avanzada S.A.", nombreComercial: "TecnoGT", telefono: "2234-5678", email: "info@tecnogt.test", paisId: guatemala.id, departamentoId: deptoGt!.id, municipioId: muniGt!.id } })
   );
   const e2 = await findOrCreate(
     () => prisma.empresa.findUnique({ where: { nit: "9876543-2" } }),
-    () => prisma.empresa.create({ data: { nit: "9876543-2", razonSocial: "Soluciones Digitales S.A.", nombreComercial: "SolDigital", telefono: "2345-6789", email: "contacto@soldigital.gt", paisId: guatemala.id, departamentoId: deptoGt!.id, municipioId: mixco!.id } })
+    () => prisma.empresa.create({ data: { nit: "9876543-2", razonSocial: "Soluciones Digitales S.A.", nombreComercial: "SolDigital", telefono: "2345-6789", email: "contacto@soldigital.test", paisId: guatemala.id, departamentoId: deptoGt!.id, municipioId: mixco!.id } })
   );
 
   // ─── Colaboradores de prueba ──────────────────────────────────────────────
   const colabData = [
-    { email: "juan.garcia@email.com",    nombreCompleto: "Juan Carlos García López",           fechaNacimiento: new Date("1996-05-15"), telefono: "5555-1234" },
-    { email: "maria.lopez@email.com",    nombreCompleto: "María Fernanda López Rodríguez",     fechaNacimiento: new Date("1992-08-20"), telefono: "5555-5678" },
-    { email: "carlos.morales@email.com", nombreCompleto: "Carlos Alejandro Morales Pérez",     fechaNacimiento: new Date("1989-03-10"), telefono: "5555-9012" },
+    { email: "juan.garcia@ejemplo.test",    nombreCompleto: "Juan Carlos García López",           fechaNacimiento: aDate("1996-05-15"), telefono: "+50255551234" },
+    { email: "maria.lopez@ejemplo.test",    nombreCompleto: "María Fernanda López Rodríguez",     fechaNacimiento: aDate("1992-08-20"), telefono: "+50255555678" },
+    { email: "carlos.morales@ejemplo.test", nombreCompleto: "Carlos Alejandro Morales Pérez",     fechaNacimiento: aDate("1989-03-10"), telefono: "+50255559012" },
   ];
 
   const [c1, c2, c3] = await Promise.all(colabData.map(({ email, ...data }) =>
@@ -93,7 +104,7 @@ async function main() {
   ]) {
     await findOrCreate(
       () => prisma.empresaColaborador.findUnique({ where: { empresaId_colaboradorId: rel } }),
-      () => prisma.empresaColaborador.create({ data: rel })
+      () => prisma.empresaColaborador.create({ data: { ...rel, fechaIngreso: aDate(hoy()) } })
     );
   }
 
