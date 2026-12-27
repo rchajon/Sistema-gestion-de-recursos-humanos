@@ -1,9 +1,9 @@
 "use client";
-import { useMemo } from "react";
-import { useForm, Controller } from "react-hook-form";
+import { useForm, useWatch, Controller } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { toast } from "sonner";
-import { ColaboradorSchema, type ColaboradorFormData } from "@/schemas";
+import { hoy, restarAnios } from "@/lib/fechas";
+import { colaboradorConLimite, MARGEN_DE_INGRESO, type ColaboradorFormData } from "@/schemas";
 import { createColaborador, updateColaborador } from "@/actions/empresa.actions";
 import { Button } from "@/components/ui/button";
 import { Input, Label, Badge } from "@/components/ui/primitives";
@@ -15,74 +15,39 @@ interface Props {
   initial?: {
     id: number;
     nombreCompleto: string;
-    fechaNacimiento: Date;
+    fechaNacimiento: string;
     telefono: string;
     email: string;
     empresaIds: number[];
-    fechaIngreso?: Date;
+    fechaIngreso?: string;
   };
   onSuccess: () => void;
 }
 
 export function ColaboradorForm({ empresas, initial, onSuccess }: Props) {
-  // Fecha máxima permitida para nacimiento: exactamente 18 años atrás
-  const maxFechaNac = useMemo(() => {
-    const d = new Date();
-    d.setFullYear(d.getFullYear() - 18);
-    return d.toISOString().split("T")[0];
-  }, []);
+  const fechaActual = hoy();
 
-  // Hoy como string YYYY-MM-DD (default para fechaIngreso en modo creación)
-  const todayStr = useMemo(() => new Date().toISOString().split("T")[0], []);
-
-  // Rango permitido para fechaIngreso: ±15 días desde hoy
-  const minFechaIngreso = useMemo(() => {
-    const d = new Date();
-    d.setDate(d.getDate() - 15);
-    return d.toISOString().split("T")[0];
-  }, []);
-  const maxFechaIngreso = useMemo(() => {
-    const d = new Date();
-    d.setDate(d.getDate() + 15);
-    return d.toISOString().split("T")[0];
-  }, []);
-
-  // Convertir Date a string "YYYY-MM-DD" para los inputs tipo date
-  const fechaNacStr = initial?.fechaNacimiento
-    ? new Date(initial.fechaNacimiento).toISOString().split("T")[0]
-    : undefined;
-
-  // Si el teléfono almacenado no es E.164 (datos previos a la migración),
-  // se inicia vacío para que el usuario lo ingrese en el formato correcto.
-  const E164_REGEX = /^\+[1-9]\d{6,14}$/;
-  const telefonoDefault =
-    initial?.telefono && E164_REGEX.test(initial.telefono) ? initial.telefono : "";
-
-  const fechaIngresoStr = initial?.fechaIngreso
-    ? new Date(initial.fechaIngreso).toISOString().split("T")[0]
-    : todayStr;
+  // Un teléfono guardado antes de pedir código de país se deja vacío para que lo escriban completo.
+  const telefonoInicial = initial && /^\+[1-9]\d{6,14}$/.test(initial.telefono) ? initial.telefono : "";
 
   const {
     register,
     handleSubmit,
     control,
-    watch,
     formState: { errors, isSubmitting },
   } = useForm<ColaboradorFormData>({
-    resolver: zodResolver(ColaboradorSchema),
-    defaultValues: initial
-      ? {
-          nombreCompleto:  initial.nombreCompleto,
-          fechaNacimiento: fechaNacStr,
-          telefono:        telefonoDefault,
-          email:           initial.email,
-          empresaIds:      initial.empresaIds,
-          fechaIngreso:    fechaIngresoStr,
-        }
-      : { empresaIds: [], telefono: "", fechaIngreso: todayStr },
+    resolver: zodResolver(colaboradorConLimite(initial?.fechaIngreso)),
+    defaultValues: {
+      nombreCompleto:  initial?.nombreCompleto ?? "",
+      fechaNacimiento: initial?.fechaNacimiento ?? "",
+      telefono:        telefonoInicial,
+      email:           initial?.email ?? "",
+      empresaIds:      initial?.empresaIds ?? [],
+      fechaIngreso:    initial?.fechaIngreso ?? fechaActual,
+    },
   });
 
-  const selectedIds = watch("empresaIds") ?? [];
+  const selectedIds = useWatch({ control, name: "empresaIds" }) ?? [];
 
   async function onSubmit(data: ColaboradorFormData) {
     const res = initial
@@ -113,7 +78,7 @@ export function ColaboradorForm({ empresas, initial, onSuccess }: Props) {
             id="fechaNacimiento"
             {...register("fechaNacimiento")}
             type="date"
-            max={maxFechaNac}
+            max={restarAnios(fechaActual, 18)}
             min="1900-01-01"
           />
           {errors.fechaNacimiento && (
@@ -153,9 +118,12 @@ export function ColaboradorForm({ empresas, initial, onSuccess }: Props) {
             id="fechaIngreso"
             {...register("fechaIngreso")}
             type="date"
-            min={minFechaIngreso}
-            max={maxFechaIngreso}
           />
+          <p className="text-xs text-muted-foreground">
+            {initial
+              ? "Si la cambias, se aplica a todas sus empresas."
+              : `Hasta ${MARGEN_DE_INGRESO} días antes o después de hoy.`}
+          </p>
           {errors.fechaIngreso && (
             <p className="text-xs text-destructive">{errors.fechaIngreso.message}</p>
           )}

@@ -1,10 +1,11 @@
 "use client";
-import { useMemo, useState } from "react";
-import { useForm, Controller } from "react-hook-form";
+import { useState } from "react";
+import { useForm, useWatch, Controller } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { toast } from "sonner";
 import { CheckCircle } from "lucide-react";
-import { ColaboradorSchema, type ColaboradorFormData } from "@/schemas";
+import { hoy, restarAnios } from "@/lib/fechas";
+import { RegistroSchema, type RegistroFormData } from "@/schemas";
 import { registroColaborador } from "@/actions/empresa.actions";
 import { Button } from "@/components/ui/button";
 import { Input, Label, Badge } from "@/components/ui/primitives";
@@ -17,28 +18,20 @@ export function RegistroClient({ empresas }: { empresas: Empresa[] }) {
   const [done, setDone] = useState(false);
   const [nombre, setNombre] = useState("");
 
-  const maxFechaNac = useMemo(() => {
-    const d = new Date();
-    d.setFullYear(d.getFullYear() - 18);
-    return d.toISOString().split("T")[0];
-  }, []);
-
   const {
     register,
     handleSubmit,
     control,
-    watch,
     reset,
     formState: { errors, isSubmitting },
-  } = useForm<ColaboradorFormData>({
-    resolver: zodResolver(ColaboradorSchema),
-    // fechaIngreso se omite aquí — la action usa la fecha actual como default.
+  } = useForm<RegistroFormData>({
+    resolver: zodResolver(RegistroSchema),
     defaultValues: { empresaIds: [], telefono: "" },
   });
 
-  const selectedIds = watch("empresaIds") ?? [];
+  const selectedIds = useWatch({ control, name: "empresaIds" }) ?? [];
 
-  async function onSubmit(data: ColaboradorFormData) {
+  async function onSubmit(data: RegistroFormData) {
     const res = await registroColaborador(data);
     if (res.success) {
       setNombre(data.nombreCompleto.split(" ")[0]);
@@ -90,7 +83,7 @@ export function RegistroClient({ empresas }: { empresas: Empresa[] }) {
             id="reg-fecha"
             {...register("fechaNacimiento")}
             type="date"
-            max={maxFechaNac}
+            max={restarAnios(hoy(), 18)}
             min="1900-01-01"
           />
           {errors.fechaNacimiento && (

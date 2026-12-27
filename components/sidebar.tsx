@@ -1,23 +1,24 @@
 "use client";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { Globe, Map, MapPin, Building2, Users, ExternalLink, X } from "lucide-react";
+import { Globe, Map, MapPin, Building2, Users, ExternalLink, KeyRound, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 const nav = [
+  { href: "/colaboradores", label: "Colaboradores", icon: Users      },
+  { href: "/empresas",      label: "Empresas",      icon: Building2  },
   { href: "/paises",        label: "Países",        icon: Globe      },
   { href: "/departamentos", label: "Departamentos", icon: Map        },
   { href: "/municipios",    label: "Municipios",    icon: MapPin     },
-  { href: "/empresas",      label: "Empresas",      icon: Building2  },
-  { href: "/colaboradores", label: "Colaboradores", icon: Users      },
 ];
 
 interface SidebarProps {
+  puedeEditar: boolean;
   open?: boolean;
   onClose?: () => void;
 }
 
-export function Sidebar({ open = false, onClose }: SidebarProps) {
+export function Sidebar({ puedeEditar, open = false, onClose }: SidebarProps) {
   const pathname = usePathname();
 
   return (
@@ -35,7 +36,6 @@ export function Sidebar({ open = false, onClose }: SidebarProps) {
       {/* Cabecera del sidebar */}
       <div className="px-6 py-5 border-b flex items-start justify-between gap-2">
         <div>
-          <p className="text-xs font-semibold text-muted-foreground uppercase tracking-widest mb-1">PDC</p>
           <h1 className="text-base font-semibold leading-tight">Gestión de Colaboradores</h1>
         </div>
         {/* Botón cerrar — solo visible en móvil */}
@@ -76,8 +76,23 @@ export function Sidebar({ open = false, onClose }: SidebarProps) {
           className="flex items-center gap-3 rounded-md px-3 py-2 text-sm text-muted-foreground hover:bg-muted hover:text-foreground transition-colors"
         >
           <ExternalLink className="h-4 w-4 flex-shrink-0" />
-          Portal de Registro
+          Registro público
         </Link>
+        {puedeEditar && (
+          <Link
+            href="/cuenta"
+            onClick={onClose}
+            className={cn(
+              "flex items-center gap-3 rounded-md px-3 py-2 text-sm transition-colors",
+              pathname === "/cuenta"
+                ? "bg-primary text-primary-foreground font-medium"
+                : "text-muted-foreground hover:bg-muted hover:text-foreground",
+            )}
+          >
+            <KeyRound className="h-4 w-4 flex-shrink-0" />
+            Cambiar contraseña
+          </Link>
+        )}
       </div>
     </aside>
   );

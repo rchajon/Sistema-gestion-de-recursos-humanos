@@ -1,4 +1,12 @@
-.env
-.env.local
-.next/
 node_modules/
+.next/
+next-env.d.ts
+*.tsbuildinfo
+coverage/
+
+# Solo se versiona el ejemplo
+.env*
+!.env.example
+
+.vercel
+.DS_Store

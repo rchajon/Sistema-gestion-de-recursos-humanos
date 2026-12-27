@@ -1,44 +1,34 @@
 /**
- * Rate limiter en memoria para el servidor Node.js (Railway).
- * Persiste mientras el proceso esté vivo — adecuado para una instancia única.
- * Límite: MAX_ATTEMPTS intentos por ventana de WINDOW_MS milisegundos por clave (IP).
+ * Límite de intentos por dirección IP, en la memoria del proceso.
+ * Frena a quien prueba contraseñas en serie, pero cada instancia lleva su propia cuenta:
+ * con varias habría que guardarla en un lugar común, como Redis.
  */
+const MAXIMO = 5;
+const VENTANA_MS = 15 * 60 * 1000;
+const TOPE_DE_ENTRADAS = 10_000;
 
-const MAX_ATTEMPTS = 5;
-const WINDOW_MS = 15 * 60 * 1000; // 15 minutos
+const intentos = new Map<string, { cuenta: number; vence: number }>();
 
-interface Entry {
-  count: number;
-  resetAt: number;
+/** Suma un intento y dice si todavía está dentro del límite. */
+export function permitir(clave: string, ahora = Date.now()): boolean {
+  if (intentos.size > TOPE_DE_ENTRADAS) {
+    for (const [k, v] of intentos) if (ahora > v.vence) intentos.delete(k);
+  }
+
+  const actual = intentos.get(clave);
+  if (!actual || ahora > actual.vence) {
+    intentos.set(clave, { cuenta: 1, vence: ahora + VENTANA_MS });
+    return true;
+  }
+  actual.cuenta++;
+  return actual.cuenta <= MAXIMO;
 }
 
-const store = new Map<string, Entry>();
-
-// Limpieza periódica para evitar memory leaks en uptime largo
-setInterval(() => {
-  const now = Date.now();
-  for (const [key, entry] of store) {
-    if (now > entry.resetAt) store.delete(key);
-  }
-}, WINDOW_MS);
-
-export function checkRateLimit(key: string): { allowed: boolean; remaining: number } {
-  const now = Date.now();
-  const entry = store.get(key);
-
-  if (!entry || now > entry.resetAt) {
-    store.set(key, { count: 1, resetAt: now + WINDOW_MS });
-    return { allowed: true, remaining: MAX_ATTEMPTS - 1 };
-  }
-
-  if (entry.count >= MAX_ATTEMPTS) {
-    return { allowed: false, remaining: 0 };
-  }
-
-  entry.count++;
-  return { allowed: true, remaining: MAX_ATTEMPTS - entry.count };
+export function olvidar(clave: string): void {
+  intentos.delete(clave);
 }
 
-export function resetRateLimit(key: string) {
-  store.delete(key);
+/** Vercel pone la IP real en estos encabezados y descarta la que mande el visitante. */
+export function ipDe(headers: Headers): string {
+  return headers.get("x-real-ip") ?? headers.get("x-forwarded-for")?.split(",")[0].trim() ?? "desconocida";
 }

@@ -1,2 +1,3 @@
 import { redirect } from "next/navigation";
-export default function RootPage() { redirect("/paises"); }
+import { INICIO } from "@/lib/rutas";
+export default function RootPage() { redirect(INICIO); }

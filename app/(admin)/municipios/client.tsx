@@ -29,7 +29,7 @@ export function MunicipiosClient({ municipios, paises, departamentos }: { munici
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div><h1 className="text-2xl font-semibold">Municipios</h1><p className="text-sm text-muted-foreground mt-0.5">Gestión de municipios por departamento</p></div>
         <Button onClick={() => handleOpen()}><Plus className="h-4 w-4 mr-2" />Nuevo municipio</Button>
       </div>

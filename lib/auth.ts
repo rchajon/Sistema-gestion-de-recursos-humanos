@@ -1,28 +1,25 @@
 import { SignJWT, jwtVerify } from "jose";
+import { z } from "zod";
 
-export interface SessionPayload {
-  id: number;
-  email: string;
-  nombre: string;
-}
+export const COOKIE_NAME = "rrhh_session";
 
-/**
- * Devuelve el secret como Uint8Array.
- * Lanza en tiempo de ejecución si AUTH_SECRET no está definida —
- * así el error es visible en los logs del servidor, no silencioso.
- */
+const SessionSchema = z.object({
+  id: z.number().int(),
+  email: z.string(),
+  nombre: z.string(),
+  /** Visitante de la demostración: puede ver y descargar, pero no guardar. */
+  soloLectura: z.boolean().default(false),
+});
+export type SessionPayload = z.infer<typeof SessionSchema>;
+
+/** Se revisa al usarla y no al cargar, para que la falta de configuración se vea en los registros. */
 function getSecret(): Uint8Array {
   const raw = process.env.AUTH_SECRET;
-  if (!raw) {
-    throw new Error(
-      "AUTH_SECRET no está configurado. " +
-        "Define la variable de entorno antes de iniciar la aplicación.",
-    );
-  }
+  if (!raw) throw new Error("Falta la variable AUTH_SECRET.");
   return new TextEncoder().encode(raw);
 }
 
-/** Firma un JWT con los datos del usuario. Expira en 8 horas. */
+/** Firma un JWT con los datos del usuario. Vence en 8 horas. */
 export async function signToken(payload: SessionPayload): Promise<string> {
   return new SignJWT({ ...payload })
     .setProtectedHeader({ alg: "HS256" })
@@ -31,11 +28,12 @@ export async function signToken(payload: SessionPayload): Promise<string> {
     .sign(getSecret());
 }
 
-/** Verifica y decodifica un JWT. Retorna null si es inválido o expirado. */
+/** Devuelve la sesión, o null si el token es inválido, está vencido o no tiene la forma esperada. */
 export async function verifyToken(token: string): Promise<SessionPayload | null> {
+  const secret = getSecret();
   try {
-    const { payload } = await jwtVerify(token, getSecret());
-    return payload as unknown as SessionPayload;
+    const { payload } = await jwtVerify(token, secret, { algorithms: ["HS256"] });
+    return SessionSchema.parse(payload);
   } catch {
     return null;
   }

@@ -2,6 +2,7 @@
 import { useState } from "react";
 import { FileDown, Sheet } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { formatearFecha, hoy } from "@/lib/fechas";
 
 interface ExportButtonsProps {
   /** Filas de datos aplanadas (clave = nombre de columna, valor = texto) */
@@ -26,7 +27,7 @@ export function ExportButtons({ rows, filename }: ExportButtonsProps) {
       doc.text(filename.charAt(0).toUpperCase() + filename.slice(1), 14, 15);
       doc.setFontSize(10);
       doc.setTextColor(120);
-      doc.text(`Generado: ${new Date().toLocaleDateString("es-GT")}`, 14, 21);
+      doc.text(`Generado: ${formatearFecha(hoy())}`, 14, 21);
       autoTable(doc, {
         head: [headers],
         body: rows.map((r) => headers.map((h) => String(r[h] ?? ""))),
@@ -43,15 +44,19 @@ export function ExportButtons({ rows, filename }: ExportButtonsProps) {
     if (!rows.length) return;
     setLoadingXlsx(true);
     try {
-      const { utils, writeFile } = await import("xlsx");
+      const { default: writeExcelFile } = await import("write-excel-file/browser");
       const headers = Object.keys(rows[0]);
-      const wsData = [headers, ...rows.map((r) => headers.map((h) => r[h] ?? ""))];
-      const ws = utils.aoa_to_sheet(wsData);
-      // Ancho de columna automático
-      ws["!cols"] = headers.map((h) => ({ wch: Math.max(h.length, 14) }));
-      const wb = utils.book_new();
-      utils.book_append_sheet(wb, ws, filename.slice(0, 31));
-      writeFile(wb, `${filename}.xlsx`);
+      await writeExcelFile(
+        [
+          headers.map((value) => ({ value, fontWeight: "bold" as const })),
+          ...rows.map((r) => headers.map((h) => ({ value: r[h] ?? "" }))),
+        ],
+        {
+          sheet: filename,
+          stickyRowsCount: 1,
+          columns: headers.map((h) => ({ width: Math.max(h.length, ...rows.map((r) => String(r[h] ?? "").length)) + 2 })),
+        },
+      ).toFile(`${filename}.xlsx`);
     } finally { setLoadingXlsx(false); }
   }
 
